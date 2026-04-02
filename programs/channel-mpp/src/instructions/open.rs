@@ -10,6 +10,7 @@ use anchor_spl::token_interface::{Mint, TokenAccount, TokenInterface};
 use crate::constants::CHANNEL_SEED_PREFIX;
 use crate::errors::ChannelError;
 use crate::state::{Channel, ClosedChannel};
+use crate::utils::{channel_seeds, validate_token_program_and_mint};
 
 #[derive(Accounts)]
 #[instruction(salt: [u8; 32], deposit_amount: u64, authorized_signer: Pubkey)]
@@ -54,7 +55,7 @@ pub struct Open<'info> {
     pub system_program: Program<'info, System>,
 }
 
-pub fn handler<'info>(
+pub fn open_handler<'info>(
     ctx: Context<'_, '_, '_, 'info, Open<'info>>,
     salt: [u8; 32],
     deposit_amount: u64,
@@ -62,12 +63,10 @@ pub fn handler<'info>(
 ) -> Result<()> {
     require!(deposit_amount > 0, ChannelError::InvalidDepositAmount);
 
-    validate_token_program(ctx.accounts.token_program.key())?;
-    require_keys_eq!(
-        *ctx.accounts.mint.to_account_info().owner,
-        ctx.accounts.token_program.key(),
-        ChannelError::InvalidMintProgram
-    );
+    validate_token_program_and_mint(
+        &ctx.accounts.token_program.key(),
+        ctx.accounts.mint.to_account_info().owner,
+    )?;
 
     let bump = ctx.bumps.channel;
 
@@ -85,16 +84,8 @@ pub fn handler<'info>(
         &[],
     )
     .map_err(anchor_lang::error::Error::from)?;
-    write_channel_state(&ctx.accounts, deposit_amount, authorized_signer, bump)?;
+    write_channel_state(&ctx.accounts, deposit_amount, salt, authorized_signer, bump)?;
 
-    Ok(())
-}
-
-fn validate_token_program(token_program: Pubkey) -> Result<()> {
-    require!(
-        token_program == anchor_spl::token::ID || token_program == anchor_spl::token_2022::ID,
-        ChannelError::UnsupportedTokenProgram
-    );
     Ok(())
 }
 
@@ -114,23 +105,6 @@ fn ensure_channel_is_available(channel: &UncheckedAccount<'_>) -> Result<()> {
     }
 
     err!(ChannelError::InvalidChannelAccount)
-}
-
-fn channel_seeds<'a>(
-    payer: &'a Pubkey,
-    payee: &'a Pubkey,
-    mint: &'a Pubkey,
-    salt: &'a [u8; 32],
-    authorized_signer: &'a Pubkey,
-) -> [&'a [u8]; 6] {
-    [
-        CHANNEL_SEED_PREFIX,
-        payer.as_ref(),
-        payee.as_ref(),
-        mint.as_ref(),
-        salt.as_ref(),
-        authorized_signer.as_ref(),
-    ]
 }
 
 fn create_channel_account(
@@ -186,6 +160,7 @@ fn create_channel_account(
 fn write_channel_state(
     accounts: &Open<'_>,
     deposit_amount: u64,
+    salt: [u8; 32],
     authorized_signer: Pubkey,
     bump: u8,
 ) -> Result<()> {
@@ -193,9 +168,11 @@ fn write_channel_state(
         payer: accounts.payer.key(),
         payee: accounts.payee.key(),
         authorized_signer,
+        mint: accounts.mint.key(),
         deposit: deposit_amount,
         settled: 0,
         close_requested_at: 0,
+        salt,
         bump,
     };
 
