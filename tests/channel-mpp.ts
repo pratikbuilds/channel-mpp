@@ -397,6 +397,118 @@ describe("channel-mpp", () => {
       .rpc();
   }
 
+  async function requestCloseChannel(params: {
+    channel: PublicKey;
+    mint: PublicKey;
+    tokenProgram: PublicKey;
+    payer?: Keypair;
+    preInstructions?: web3.TransactionInstruction[];
+  }) {
+    const signer = params.payer ?? payer.payer;
+    const signerPublicKey =
+      "publicKey" in signer ? signer.publicKey : payer.publicKey;
+
+    await program.methods
+      .requestClose()
+      .preInstructions(params.preInstructions ?? [])
+      .accounts({
+        payer: signerPublicKey,
+        mint: params.mint,
+        channel: params.channel,
+        tokenProgram: params.tokenProgram,
+      })
+      .signers(signer === payer.payer ? [] : [signer])
+      .rpc();
+  }
+
+  async function withdrawChannel(params: {
+    channel: PublicKey;
+    mint: PublicKey;
+    tokenProgram: PublicKey;
+    payerAta: PublicKey;
+    payer?: Keypair;
+  }) {
+    const signer = params.payer ?? payer.payer;
+    const signerPublicKey =
+      "publicKey" in signer ? signer.publicKey : payer.publicKey;
+
+    await program.methods
+      .withdraw()
+      .accounts({
+        payer: signerPublicKey,
+        mint: params.mint,
+        channel: params.channel,
+        escrowTokenAccount: getAssociatedTokenAddressSync(
+          params.mint,
+          params.channel,
+          true,
+          params.tokenProgram,
+          ASSOCIATED_TOKEN_PROGRAM_ID,
+        ),
+        payerTokenAccount: params.payerAta,
+        tokenProgram: params.tokenProgram,
+      })
+      .signers(signer === payer.payer ? [] : [signer])
+      .rpc();
+  }
+
+  async function closeChannel(params: {
+    channel: PublicKey;
+    payee: Keypair;
+    payeeAta: PublicKey;
+    mint: PublicKey;
+    tokenProgram: PublicKey;
+    payerAta: PublicKey;
+    authorizedSigner?: Keypair;
+    cumulativeAmount?: anchor.BN;
+    voucherData?: Buffer;
+    signedVoucherData?: Buffer;
+  }) {
+    const hasVoucher =
+      params.cumulativeAmount !== undefined || params.voucherData !== undefined;
+    const voucherData =
+      params.voucherData ??
+      (params.cumulativeAmount
+        ? buildVoucherData(params.channel, params.cumulativeAmount)
+        : undefined);
+    const signedVoucherData = params.signedVoucherData ?? voucherData;
+    const preInstructions =
+      hasVoucher && params.cumulativeAmount && signedVoucherData && params.authorizedSigner
+        ? [
+            web3.Ed25519Program.createInstructionWithPrivateKey({
+              privateKey: params.authorizedSigner.secretKey,
+              message: signedVoucherData,
+            }),
+          ]
+        : [];
+
+    await program.methods
+      .close(
+        params.cumulativeAmount ?? null,
+        voucherData ?? null,
+      )
+      .preInstructions(preInstructions)
+      .accounts({
+        payee: params.payee.publicKey,
+        mint: params.mint,
+        channel: params.channel,
+        escrowTokenAccount: getAssociatedTokenAddressSync(
+          params.mint,
+          params.channel,
+          true,
+          params.tokenProgram,
+          ASSOCIATED_TOKEN_PROGRAM_ID,
+        ),
+        payeeTokenAccount: params.payeeAta,
+        payer: payer.publicKey,
+        payerTokenAccount: params.payerAta,
+        tokenProgram: params.tokenProgram,
+        instructionsSysvar: web3.SYSVAR_INSTRUCTIONS_PUBKEY,
+      })
+      .signers([params.payee])
+      .rpc();
+  }
+
   it("opens a channel for SPL Token", async () => {
     const payee = Keypair.generate();
     const salt = Uint8Array.from(Array(32).fill(1));
@@ -1043,6 +1155,47 @@ describe("channel-mpp", () => {
     }
   });
 
+  it("rejects non-canonical voucher key ordering", async () => {
+    const channelState = await openChannelForSettlement({ saltFill: 171 });
+    const nonCanonicalVoucher = Buffer.from(
+      JSON.stringify({
+        cumulativeAmount: "50000",
+        channelId: channelState.channel.toBase58(),
+      }),
+    );
+
+    try {
+      await settleChannel({
+        ...channelState,
+        cumulativeAmount: new anchor.BN(50_000),
+        voucherData: nonCanonicalVoucher,
+        signedVoucherData: nonCanonicalVoucher,
+      });
+      assert.fail("expected malformed voucher rejection");
+    } catch (error) {
+      assert.match(String(error), /MalformedVoucher/);
+    }
+  });
+
+  it("rejects non-canonical voucher spacing", async () => {
+    const channelState = await openChannelForSettlement({ saltFill: 172 });
+    const nonCanonicalVoucher = Buffer.from(
+      `{"channelId":"${channelState.channel.toBase58()}", "cumulativeAmount":"50000"}`,
+    );
+
+    try {
+      await settleChannel({
+        ...channelState,
+        cumulativeAmount: new anchor.BN(50_000),
+        voucherData: nonCanonicalVoucher,
+        signedVoucherData: nonCanonicalVoucher,
+      });
+      assert.fail("expected malformed voucher rejection");
+    } catch (error) {
+      assert.match(String(error), /MalformedVoucher/);
+    }
+  });
+
   it("settles successfully for Token-2022 mints", async () => {
     const channelState = await openChannelForSettlement({
       saltFill: 18,
@@ -1077,6 +1230,299 @@ describe("channel-mpp", () => {
     const decoded = decodeChannelAccount(updatedChannel!.data);
     assert.equal(decoded.settled.toString(), "65000");
     assert.equal(decoded.closeRequestedAt.toString(), "1");
+  });
+
+  it("rejects settle after the forced-close grace period expires", async () => {
+    const channelState = await openChannelForSettlement({ saltFill: 180 });
+    await setChannelCloseRequestedAt(channelState.channel, 1n);
+
+    try {
+      await settleChannel({
+        ...channelState,
+        cumulativeAmount: new anchor.BN(65_000),
+      });
+      assert.fail("expected expired grace period rejection");
+    } catch (error) {
+      assert.match(String(error), /GracePeriodExpired/);
+    }
+  });
+
+  it("requestClose sets closeRequestedAt", async () => {
+    const channelState = await openChannelForSettlement({ saltFill: 173 });
+
+    await requestCloseChannel({
+      channel: channelState.channel,
+      mint: channelState.mint,
+      tokenProgram: channelState.tokenProgram,
+    });
+
+    const updatedChannel = await provider.connection.getAccountInfo(channelState.channel);
+    assert.isNotNull(updatedChannel);
+    const decoded = decodeChannelAccount(updatedChannel!.data);
+    assert.notEqual(decoded.closeRequestedAt.toString(), "0");
+  });
+
+  it("requestClose rejects when a close is already pending", async () => {
+    const channelState = await openChannelForSettlement({ saltFill: 181 });
+
+    await requestCloseChannel({
+      channel: channelState.channel,
+      mint: channelState.mint,
+      tokenProgram: channelState.tokenProgram,
+    });
+
+    try {
+      await requestCloseChannel({
+        channel: channelState.channel,
+        mint: channelState.mint,
+        tokenProgram: channelState.tokenProgram,
+        preInstructions: [
+          new web3.TransactionInstruction({
+            programId: MEMO_PROGRAM_ID,
+            keys: [],
+            data: Buffer.from("duplicate-request-close"),
+          }),
+        ],
+      });
+      assert.fail("expected duplicate close request rejection");
+    } catch (error) {
+      const text = errorText(error);
+      const logs = errorLogs(error);
+      assert.isTrue(
+        /CloseAlreadyRequested/.test(text) || /CloseAlreadyRequested/.test(logs),
+        `unexpected duplicate close request error:\n${text}\n${logs}`,
+      );
+    }
+  });
+
+  it("withdraw rejects when close was never requested", async () => {
+    const channelState = await openChannelForSettlement({ saltFill: 174 });
+
+    try {
+      await withdrawChannel({
+        channel: channelState.channel,
+        mint: channelState.mint,
+        tokenProgram: channelState.tokenProgram,
+        payerAta: channelState.payerAta,
+      });
+      assert.fail("expected missing close request rejection");
+    } catch (error) {
+      assert.match(String(error), /CloseNotRequested/);
+    }
+  });
+
+  it("withdraw rejects before grace period expiry", async () => {
+    const channelState = await openChannelForSettlement({ saltFill: 175 });
+    await requestCloseChannel({
+      channel: channelState.channel,
+      mint: channelState.mint,
+      tokenProgram: channelState.tokenProgram,
+    });
+
+    try {
+      await withdrawChannel({
+        channel: channelState.channel,
+        mint: channelState.mint,
+        tokenProgram: channelState.tokenProgram,
+        payerAta: channelState.payerAta,
+      });
+      assert.fail("expected grace period rejection");
+    } catch (error) {
+      assert.match(String(error), /GracePeriodActive/);
+    }
+  });
+
+  it("withdraw refunds the payer and tombstones the channel after grace period", async () => {
+    const channelState = await openChannelForSettlement({ saltFill: 176 });
+    await settleChannel({
+      ...channelState,
+      cumulativeAmount: new anchor.BN(125_000),
+    });
+    await setChannelCloseRequestedAt(channelState.channel, 1n);
+
+    await withdrawChannel({
+      channel: channelState.channel,
+      mint: channelState.mint,
+      tokenProgram: channelState.tokenProgram,
+      payerAta: channelState.payerAta,
+    });
+
+    const channelInfo = await provider.connection.getAccountInfo(channelState.channel);
+    assert.isNotNull(channelInfo);
+    assert.equal(channelInfo!.data.length, 8);
+
+    const payerAccount = await getAccount(
+      provider.connection,
+      channelState.payerAta,
+      "confirmed",
+      channelState.tokenProgram,
+    );
+    assert.equal(
+      payerAccount.amount.toString(),
+      DEPOSIT_AMOUNT.sub(new anchor.BN(125_000)).toString(),
+    );
+
+    try {
+      await program.methods
+        .open(Array.from(channelState.salt), DEPOSIT_AMOUNT, channelState.authorizedSigner.publicKey)
+        .accounts({
+          payer: payer.publicKey,
+          feePayer: payer.publicKey,
+          payee: channelState.payee.publicKey,
+          mint: channelState.mint,
+          channel: channelState.channel,
+          payerTokenAccount: channelState.payerAta,
+          escrowTokenAccount: channelState.escrowAta,
+          tokenProgram: channelState.tokenProgram,
+          associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
+          systemProgram: SystemProgram.programId,
+        })
+        .rpc();
+      assert.fail("expected tombstone reopen rejection");
+    } catch (error) {
+      const text = errorText(error);
+      const logs = errorLogs(error);
+      assert.isTrue(
+        /ChannelTombstoned/.test(text) || /ChannelTombstoned/.test(logs),
+        `unexpected tombstone reopen error:\n${text}\n${logs}`,
+      );
+    }
+  });
+
+  it("close refunds remaining escrow without a final voucher", async () => {
+    const channelState = await openChannelForSettlement({ saltFill: 177 });
+    await settleChannel({
+      ...channelState,
+      cumulativeAmount: new anchor.BN(140_000),
+    });
+
+    await closeChannel({
+      channel: channelState.channel,
+      payee: channelState.payee,
+      payeeAta: channelState.payeeAta,
+      mint: channelState.mint,
+      tokenProgram: channelState.tokenProgram,
+      payerAta: channelState.payerAta,
+    });
+
+    const channelInfo = await provider.connection.getAccountInfo(channelState.channel);
+    assert.isNotNull(channelInfo);
+    assert.equal(channelInfo!.data.length, 8);
+
+    const payeeAccount = await getAccount(
+      provider.connection,
+      channelState.payeeAta,
+      "confirmed",
+      channelState.tokenProgram,
+    );
+    const payerAccount = await getAccount(
+      provider.connection,
+      channelState.payerAta,
+      "confirmed",
+      channelState.tokenProgram,
+    );
+    assert.equal(payeeAccount.amount.toString(), "140000");
+    assert.equal(
+      payerAccount.amount.toString(),
+      DEPOSIT_AMOUNT.sub(new anchor.BN(140_000)).toString(),
+    );
+  });
+
+  it("close settles a final voucher delta before refunding", async () => {
+    const channelState = await openChannelForSettlement({ saltFill: 178 });
+    await settleChannel({
+      ...channelState,
+      cumulativeAmount: new anchor.BN(100_000),
+      authorizedSigner: channelState.authorizedSigner,
+    });
+
+    await closeChannel({
+      channel: channelState.channel,
+      payee: channelState.payee,
+      payeeAta: channelState.payeeAta,
+      mint: channelState.mint,
+      tokenProgram: channelState.tokenProgram,
+      payerAta: channelState.payerAta,
+      authorizedSigner: channelState.authorizedSigner,
+      cumulativeAmount: new anchor.BN(225_000),
+      voucherData: buildVoucherData(channelState.channel, new anchor.BN(225_000)),
+      signedVoucherData: buildVoucherData(channelState.channel, new anchor.BN(225_000)),
+    });
+
+    const channelInfo = await provider.connection.getAccountInfo(channelState.channel);
+    assert.isNotNull(channelInfo);
+    assert.equal(channelInfo!.data.length, 8);
+
+    const payeeAccount = await getAccount(
+      provider.connection,
+      channelState.payeeAta,
+      "confirmed",
+      channelState.tokenProgram,
+    );
+    const payerAccount = await getAccount(
+      provider.connection,
+      channelState.payerAta,
+      "confirmed",
+      channelState.tokenProgram,
+    );
+    assert.equal(payeeAccount.amount.toString(), "225000");
+    assert.equal(
+      payerAccount.amount.toString(),
+      DEPOSIT_AMOUNT.sub(new anchor.BN(225_000)).toString(),
+    );
+  });
+
+  it("close rejects a final voucher delta after the forced-close grace period expires", async () => {
+    const channelState = await openChannelForSettlement({ saltFill: 182 });
+    await settleChannel({
+      ...channelState,
+      cumulativeAmount: new anchor.BN(100_000),
+      authorizedSigner: channelState.authorizedSigner,
+    });
+    await setChannelCloseRequestedAt(channelState.channel, 1n);
+
+    try {
+      await closeChannel({
+        channel: channelState.channel,
+        payee: channelState.payee,
+        payeeAta: channelState.payeeAta,
+        mint: channelState.mint,
+        tokenProgram: channelState.tokenProgram,
+        payerAta: channelState.payerAta,
+        authorizedSigner: channelState.authorizedSigner,
+        cumulativeAmount: new anchor.BN(225_000),
+        voucherData: buildVoucherData(channelState.channel, new anchor.BN(225_000)),
+        signedVoucherData: buildVoucherData(channelState.channel, new anchor.BN(225_000)),
+      });
+      assert.fail("expected expired grace period rejection");
+    } catch (error) {
+      assert.match(String(error), /GracePeriodExpired/);
+    }
+  });
+
+  it("close rejects inconsistent optional voucher arguments", async () => {
+    const channelState = await openChannelForSettlement({ saltFill: 179 });
+
+    try {
+      await program.methods
+        .close(new anchor.BN(200_000), null)
+        .accounts({
+          payee: channelState.payee.publicKey,
+          mint: channelState.mint,
+          channel: channelState.channel,
+          escrowTokenAccount: channelState.escrowAta,
+          payeeTokenAccount: channelState.payeeAta,
+          payer: payer.publicKey,
+          payerTokenAccount: channelState.payerAta,
+          tokenProgram: channelState.tokenProgram,
+          instructionsSysvar: web3.SYSVAR_INSTRUCTIONS_PUBKEY,
+        })
+        .signers([channelState.payee])
+        .rpc();
+      assert.fail("expected inconsistent close voucher rejection");
+    } catch (error) {
+      assert.match(String(error), /InconsistentCloseVoucher/);
+    }
   });
 
   it("tops up the channel deposit", async () => {

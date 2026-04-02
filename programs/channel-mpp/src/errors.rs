@@ -58,4 +58,24 @@ pub enum ChannelError {
     SettlementExceedsDeposit,
     #[msg("The deposit amount overflowed.")]
     DepositOverflow,
+    #[msg("The channel already has a pending close request.")]
+    CloseAlreadyRequested,
+    #[msg("The channel does not have a pending close request.")]
+    CloseNotRequested,
+    #[msg("The grace period has not expired yet.")]
+    GracePeriodActive,
+    #[msg("The grace period for payee settlement has expired.")]
+    GracePeriodExpired,
+    #[msg("The channel has already been finalized.")]
+    ChannelClosed,
+    #[msg("The cumulative close amount is lower than the settled amount.")]
+    CloseAmountBelowSettled,
+    #[msg("The voucher data and cumulative amount must either both be present or both be absent.")]
+    InconsistentCloseVoucher,
+    #[msg("The payer refund token account is not owned by the payer.")]
+    InvalidRefundTokenOwner,
+    #[msg("The payer refund token account mint is invalid.")]
+    InvalidRefundTokenMint,
+    #[msg("The payer refund amount overflowed.")]
+    RefundOverflow,
 }

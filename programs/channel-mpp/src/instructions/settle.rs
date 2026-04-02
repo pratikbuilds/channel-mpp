@@ -5,15 +5,14 @@ use anchor_lang::solana_program::{
 use anchor_spl::associated_token::get_associated_token_address_with_program_id;
 use anchor_spl::token_interface::{Mint, TokenAccount, TokenInterface};
 
+use crate::channel_ops::{
+    assert_payee_can_claim, transfer_from_escrow, verify_ed25519_instruction,
+};
 use crate::constants::CHANNEL_SEED_PREFIX;
 use crate::errors::ChannelError;
 use crate::state::Channel;
 use crate::utils::validate_token_program_and_mint;
 use crate::voucher::parse_voucher_data;
-
-const ED25519_DATA_START: usize = 16;
-const ED25519_PUBKEY_SIZE: usize = 32;
-const ED25519_SIGNATURE_SIZE: usize = 64;
 
 #[derive(Accounts)]
 pub struct Settle<'info> {
@@ -68,6 +67,7 @@ pub fn settle_handler<'info>(
     )?;
 
     verify_voucher(&ctx, cumulative_amount, &voucher_data)?;
+    assert_payee_can_claim(&ctx.accounts.channel)?;
 
     let settled = ctx.accounts.channel.settled;
     require!(
@@ -82,30 +82,16 @@ pub fn settle_handler<'info>(
     let delta = cumulative_amount
         .checked_sub(settled)
         .ok_or_else(|| error!(ChannelError::NonIncreasingSettlement))?;
-    let bump_seed = [ctx.accounts.channel.bump];
-    let mint_key = ctx.accounts.mint.key();
-    let signer_seeds: &[&[&[u8]]] = &[&[
-        CHANNEL_SEED_PREFIX,
-        ctx.accounts.channel.payer.as_ref(),
-        ctx.accounts.channel.payee.as_ref(),
-        mint_key.as_ref(),
-        ctx.accounts.channel.salt.as_ref(),
-        ctx.accounts.channel.authorized_signer.as_ref(),
-        &bump_seed,
-    ]];
-
-    anchor_spl::token_interface::spl_token_2022::onchain::invoke_transfer_checked(
-        &ctx.accounts.token_program.key(),
-        ctx.accounts.escrow_token_account.to_account_info(),
-        ctx.accounts.mint.to_account_info(),
-        ctx.accounts.payee_token_account.to_account_info(),
-        ctx.accounts.channel.to_account_info(),
+    transfer_from_escrow(
+        &ctx.accounts.channel,
+        &ctx.accounts.channel.to_account_info(),
+        &ctx.accounts.mint,
+        &ctx.accounts.escrow_token_account,
+        &ctx.accounts.payee_token_account,
+        &ctx.accounts.token_program,
         ctx.remaining_accounts,
         delta,
-        ctx.accounts.mint.decimals,
-        signer_seeds,
-    )
-    .map_err(anchor_lang::error::Error::from)?;
+    )?;
 
     ctx.accounts.channel.settled = cumulative_amount;
 
@@ -151,67 +137,4 @@ fn verify_voucher(
     }
 
     Ok(())
-}
-
-fn verify_ed25519_instruction(
-    data: &[u8],
-    expected_message: &[u8],
-    expected_signer: &Pubkey,
-) -> Result<()> {
-    require!(data.len() >= ED25519_DATA_START, ChannelError::InvalidEd25519Instruction);
-    require!(data[0] == 1, ChannelError::InvalidEd25519Instruction);
-
-    let signature_offset = read_u16(data, 2)?;
-    let signature_instruction_index = read_u16(data, 4)?;
-    let public_key_offset = read_u16(data, 6)?;
-    let public_key_instruction_index = read_u16(data, 8)?;
-    let message_data_offset = read_u16(data, 10)?;
-    let message_data_size = read_u16(data, 12)?;
-    let message_instruction_index = read_u16(data, 14)?;
-
-    require!(
-        signature_instruction_index == u16::MAX
-            && public_key_instruction_index == u16::MAX
-            && message_instruction_index == u16::MAX,
-        ChannelError::InvalidEd25519Instruction
-    );
-
-    let expected_pubkey_offset = ED25519_DATA_START;
-    let expected_signature_offset = expected_pubkey_offset + ED25519_PUBKEY_SIZE;
-    let expected_message_offset = expected_signature_offset + ED25519_SIGNATURE_SIZE;
-    require!(
-        usize::from(public_key_offset) == expected_pubkey_offset
-            && usize::from(signature_offset) == expected_signature_offset
-            && usize::from(message_data_offset) == expected_message_offset,
-        ChannelError::InvalidEd25519Instruction
-    );
-    require!(
-        usize::from(message_data_size) == expected_message.len(),
-        ChannelError::InvalidEd25519Instruction
-    );
-
-    let pubkey_end = expected_pubkey_offset + ED25519_PUBKEY_SIZE;
-    let message_start = usize::from(message_data_offset);
-    let message_end = message_start + expected_message.len();
-    require!(data.len() == message_end, ChannelError::InvalidEd25519Instruction);
-    require!(
-        data[expected_pubkey_offset..pubkey_end] == expected_signer.to_bytes(),
-        ChannelError::InvalidVoucherSigner
-    );
-    require!(
-        data[message_start..message_end] == *expected_message,
-        ChannelError::InvalidVoucherMessage
-    );
-
-    Ok(())
-}
-
-fn read_u16(data: &[u8], offset: usize) -> Result<u16> {
-    let end = offset
-        .checked_add(2)
-        .ok_or_else(|| error!(ChannelError::InvalidEd25519Instruction))?;
-    let bytes = data
-        .get(offset..end)
-        .ok_or_else(|| error!(ChannelError::InvalidEd25519Instruction))?;
-    Ok(u16::from_le_bytes([bytes[0], bytes[1]]))
 }

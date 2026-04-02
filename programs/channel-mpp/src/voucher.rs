@@ -14,28 +14,12 @@ pub struct ParsedVoucher {
 pub fn parse_voucher_data(voucher_data: &[u8]) -> Result<ParsedVoucher> {
     let voucher_str =
         std::str::from_utf8(voucher_data).map_err(|_| error!(ChannelError::MalformedVoucher))?;
-    let prefix = "{\"channelId\":\"";
-    let channel_rest = voucher_str
-        .strip_prefix(prefix)
-        .ok_or_else(|| error!(ChannelError::MalformedVoucher))?;
-    let (channel_id_str, amount_rest) = channel_rest
-        .split_once("\",\"cumulativeAmount\":\"")
-        .ok_or_else(|| error!(ChannelError::MalformedVoucher))?;
-
-    let (amount_str, expires_at) = if let Some((amount_str, expires_rest)) =
-        amount_rest.split_once("\",\"expiresAt\":\"")
+    let (channel_id_str, amount_str, expires_at) = if let Some(rest) =
+        voucher_str.strip_prefix("{\"channelId\":\"")
     {
-        let expires_at_str = expires_rest
-            .strip_suffix("\"}")
-            .ok_or_else(|| error!(ChannelError::MalformedVoucher))?;
-        (amount_str, Some(parse_expires_at(expires_at_str)?))
+        parse_canonical_voucher_rest(rest)?
     } else {
-        (
-            amount_rest
-                .strip_suffix("\"}")
-                .ok_or_else(|| error!(ChannelError::MalformedVoucher))?,
-            None,
-        )
+        return err!(ChannelError::MalformedVoucher);
     };
 
     let channel_id =
@@ -49,6 +33,24 @@ pub fn parse_voucher_data(voucher_data: &[u8]) -> Result<ParsedVoucher> {
         cumulative_amount,
         expires_at,
     })
+}
+
+fn parse_canonical_voucher_rest(rest: &str) -> Result<(&str, &str, Option<i64>)> {
+    let (channel_id_str, amount_rest) = rest
+        .split_once("\",\"cumulativeAmount\":\"")
+        .ok_or_else(|| error!(ChannelError::MalformedVoucher))?;
+
+    if let Some((amount_str, expires_rest)) = amount_rest.split_once("\",\"expiresAt\":\"") {
+        let expires_at_str = expires_rest
+            .strip_suffix("\"}")
+            .ok_or_else(|| error!(ChannelError::MalformedVoucher))?;
+        Ok((channel_id_str, amount_str, Some(parse_expires_at(expires_at_str)?)))
+    } else {
+        let amount_str = amount_rest
+            .strip_suffix("\"}")
+            .ok_or_else(|| error!(ChannelError::MalformedVoucher))?;
+        Ok((channel_id_str, amount_str, None))
+    }
 }
 
 fn parse_expires_at(expires_at: &str) -> Result<i64> {
