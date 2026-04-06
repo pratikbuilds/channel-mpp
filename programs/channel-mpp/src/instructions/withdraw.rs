@@ -2,7 +2,9 @@ use anchor_lang::prelude::*;
 use anchor_spl::associated_token::get_associated_token_address_with_program_id;
 use anchor_spl::token_interface::{Mint, TokenAccount, TokenInterface};
 
-use crate::channel_ops::{assert_close_ready, finalize_channel, load_channel, transfer_from_escrow};
+use crate::channel_ops::{
+    assert_close_ready, finalize_channel, load_channel, transfer_from_escrow,
+};
 use crate::errors::ChannelError;
 use crate::utils::validate_token_program_and_mint;
 
@@ -34,15 +36,17 @@ pub struct Withdraw<'info> {
     pub token_program: Interface<'info, TokenInterface>,
 }
 
-pub fn withdraw_handler<'info>(
-    ctx: Context<'_, '_, '_, 'info, Withdraw<'info>>,
-) -> Result<()> {
+pub fn withdraw_handler<'info>(ctx: Context<'info, Withdraw<'info>>) -> Result<()> {
     validate_token_program_and_mint(
         &ctx.accounts.token_program.key(),
         ctx.accounts.mint.to_account_info().owner,
     )?;
     let channel = load_channel(&ctx.accounts.channel.to_account_info())?;
-    require_keys_eq!(channel.payer, ctx.accounts.payer.key(), ChannelError::InvalidPayer);
+    require_keys_eq!(
+        channel.payer,
+        ctx.accounts.payer.key(),
+        ChannelError::InvalidPayer
+    );
     let (expected_channel, _) = Pubkey::find_program_address(
         &[
             b"channel",
@@ -77,5 +81,8 @@ pub fn withdraw_handler<'info>(
         refund_amount,
     )?;
 
-    finalize_channel(&ctx.accounts.channel.to_account_info(), &ctx.accounts.payer.to_account_info())
+    finalize_channel(
+        &ctx.accounts.channel.to_account_info(),
+        &ctx.accounts.payer.to_account_info(),
+    )
 }

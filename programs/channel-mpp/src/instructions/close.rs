@@ -1,13 +1,11 @@
 use anchor_lang::prelude::*;
-use anchor_lang::solana_program::sysvar::instructions::{
-    load_current_index_checked, load_instruction_at_checked,
-};
 use anchor_spl::associated_token::get_associated_token_address_with_program_id;
 use anchor_spl::token_interface::{Mint, TokenAccount, TokenInterface};
+use solana_instructions_sysvar::{load_current_index_checked, load_instruction_at_checked};
 
 use crate::channel_ops::{
     assert_payee_can_claim, finalize_channel, load_channel, transfer_from_escrow,
-    verify_ed25519_instruction,
+    verify_ed25519_instruction, ED25519_PROGRAM_ID,
 };
 use crate::errors::ChannelError;
 use crate::utils::validate_token_program_and_mint;
@@ -38,9 +36,7 @@ pub struct Close<'info> {
         constraint = payee_token_account.mint == mint.key() @ ChannelError::InvalidPayeeTokenMint,
     )]
     pub payee_token_account: InterfaceAccount<'info, TokenAccount>,
-    #[account(
-        mut,
-    )]
+    #[account(mut)]
     pub payer: SystemAccount<'info>,
     #[account(
         mut,
@@ -50,12 +46,12 @@ pub struct Close<'info> {
     pub payer_token_account: InterfaceAccount<'info, TokenAccount>,
     pub token_program: Interface<'info, TokenInterface>,
     /// CHECK: Address constraint ensures this is the instructions sysvar.
-    #[account(address = anchor_lang::solana_program::sysvar::instructions::ID)]
+    #[account(address = pubkey!("Sysvar1nstructions1111111111111111111111111"))]
     pub instructions_sysvar: UncheckedAccount<'info>,
 }
 
 pub fn close_handler<'info>(
-    ctx: Context<'_, '_, '_, 'info, Close<'info>>,
+    ctx: Context<'info, Close<'info>>,
     cumulative_amount: Option<u64>,
     voucher_data: Option<Vec<u8>>,
 ) -> Result<()> {
@@ -64,8 +60,16 @@ pub fn close_handler<'info>(
         ctx.accounts.mint.to_account_info().owner,
     )?;
     let channel = load_channel(&ctx.accounts.channel.to_account_info())?;
-    require_keys_eq!(channel.payee, ctx.accounts.payee.key(), ChannelError::InvalidPayee);
-    require_keys_eq!(channel.payer, ctx.accounts.payer.key(), ChannelError::InvalidPayer);
+    require_keys_eq!(
+        channel.payee,
+        ctx.accounts.payee.key(),
+        ChannelError::InvalidPayee
+    );
+    require_keys_eq!(
+        channel.payer,
+        ctx.accounts.payer.key(),
+        ChannelError::InvalidPayer
+    );
     let (expected_channel, _) = Pubkey::find_program_address(
         &[
             b"channel",
@@ -125,7 +129,10 @@ pub fn close_handler<'info>(
         refund_amount,
     )?;
 
-    finalize_channel(&ctx.accounts.channel.to_account_info(), &ctx.accounts.payer.to_account_info())
+    finalize_channel(
+        &ctx.accounts.channel.to_account_info(),
+        &ctx.accounts.payer.to_account_info(),
+    )
 }
 
 fn verify_and_get_cumulative_amount(
@@ -134,8 +141,9 @@ fn verify_and_get_cumulative_amount(
     cumulative_amount: u64,
     voucher_data: &[u8],
 ) -> Result<u64> {
-    let current_index = load_current_index_checked(&ctx.accounts.instructions_sysvar.to_account_info())
-        .map_err(|_| error!(ChannelError::InvalidInstructionsSysvar))?;
+    let current_index =
+        load_current_index_checked(&ctx.accounts.instructions_sysvar.to_account_info())
+            .map_err(|_| error!(ChannelError::InvalidInstructionsSysvar))?;
     require!(current_index > 0, ChannelError::MissingEd25519Instruction);
     let prior_ix = load_instruction_at_checked(
         usize::from(current_index - 1),
@@ -145,14 +153,10 @@ fn verify_and_get_cumulative_amount(
 
     require_keys_eq!(
         prior_ix.program_id,
-        solana_sdk_ids::ed25519_program::ID,
+        ED25519_PROGRAM_ID,
         ChannelError::InvalidEd25519Instruction
     );
-    verify_ed25519_instruction(
-        &prior_ix.data,
-        voucher_data,
-        &channel.authorized_signer,
-    )?;
+    verify_ed25519_instruction(&prior_ix.data, voucher_data, &channel.authorized_signer)?;
 
     let parsed_voucher = parse_voucher_data(voucher_data)?;
     require_keys_eq!(

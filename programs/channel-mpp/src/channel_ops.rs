@@ -1,5 +1,7 @@
 use anchor_lang::prelude::*;
-use anchor_spl::token_interface::{Mint, TokenAccount, TokenInterface};
+use anchor_spl::token_interface::{
+    transfer_checked, Mint, TokenAccount, TokenInterface, TransferChecked,
+};
 
 use crate::constants::{CHANNEL_GRACE_PERIOD_SECONDS, CHANNEL_SEED_PREFIX};
 use crate::errors::ChannelError;
@@ -8,6 +10,8 @@ use crate::state::{Channel, ClosedChannel};
 pub const ED25519_DATA_START: usize = 16;
 pub const ED25519_PUBKEY_SIZE: usize = 32;
 pub const ED25519_SIGNATURE_SIZE: usize = 64;
+
+pub const ED25519_PROGRAM_ID: Pubkey = pubkey!("Ed25519SigVerify111111111111111111111111111");
 
 pub fn load_channel(channel_info: &AccountInfo<'_>) -> Result<Channel> {
     let data = channel_info.try_borrow_data()?;
@@ -45,24 +49,48 @@ pub fn transfer_from_escrow<'info>(
     let seeds = channel_signer_seeds(channel, &mint_key);
     let signer_seeds: &[&[&[u8]]] = &[&seeds];
 
-    anchor_spl::token_interface::spl_token_2022::onchain::invoke_transfer_checked(
-        &token_program.key(),
+    invoke_transfer_checked(
         escrow_token_account.to_account_info(),
         mint.to_account_info(),
         destination_token_account.to_account_info(),
         channel_info.clone(),
+        token_program.to_account_info(),
         remaining_accounts,
         amount,
         mint.decimals,
         signer_seeds,
-    )
-    .map_err(anchor_lang::error::Error::from)?;
+    )?;
 
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
+pub fn invoke_transfer_checked<'info>(
+    source: AccountInfo<'info>,
+    mint: AccountInfo<'info>,
+    destination: AccountInfo<'info>,
+    authority: AccountInfo<'info>,
+    token_program: AccountInfo<'info>,
+    _remaining_accounts: &[AccountInfo<'info>],
+    amount: u64,
+    decimals: u8,
+    signer_seeds: &[&[&[u8]]],
+) -> Result<()> {
+    let accounts = TransferChecked {
+        from: source,
+        mint,
+        to: destination,
+        authority,
+    };
+    let cpi_ctx = CpiContext::new_with_signer(*token_program.key, accounts, signer_seeds);
+    transfer_checked(cpi_ctx, amount, decimals)
+}
+
 pub fn assert_close_ready(channel: &Channel) -> Result<()> {
-    require!(channel.close_requested_at > 0, ChannelError::CloseNotRequested);
+    require!(
+        channel.close_requested_at > 0,
+        ChannelError::CloseNotRequested
+    );
     let now = Clock::get()?.unix_timestamp;
     let deadline = close_deadline(channel)?;
     require!(now >= deadline, ChannelError::GracePeriodActive);
@@ -143,7 +171,10 @@ pub fn verify_ed25519_instruction(
     let pubkey_end = expected_pubkey_offset + ED25519_PUBKEY_SIZE;
     let message_start = usize::from(message_data_offset);
     let message_end = message_start + expected_message.len();
-    require!(data.len() == message_end, ChannelError::InvalidEd25519Instruction);
+    require!(
+        data.len() == message_end,
+        ChannelError::InvalidEd25519Instruction
+    );
     require!(
         data[expected_pubkey_offset..pubkey_end] == expected_signer.to_bytes(),
         ChannelError::InvalidVoucherSigner

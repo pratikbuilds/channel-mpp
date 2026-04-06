@@ -14,16 +14,15 @@ pub struct ParsedVoucher {
 pub fn parse_voucher_data(voucher_data: &[u8]) -> Result<ParsedVoucher> {
     let voucher_str =
         std::str::from_utf8(voucher_data).map_err(|_| error!(ChannelError::MalformedVoucher))?;
-    let (channel_id_str, amount_str, expires_at) = if let Some(rest) =
-        voucher_str.strip_prefix("{\"channelId\":\"")
-    {
-        parse_canonical_voucher_rest(rest)?
-    } else {
-        return err!(ChannelError::MalformedVoucher);
-    };
+    let (channel_id_str, amount_str, expires_at) =
+        if let Some(rest) = voucher_str.strip_prefix("{\"channelId\":\"") {
+            parse_canonical_voucher_rest(rest)?
+        } else {
+            return err!(ChannelError::MalformedVoucher);
+        };
 
-    let channel_id =
-        Pubkey::from_str(channel_id_str).map_err(|_| error!(ChannelError::InvalidVoucherChannel))?;
+    let channel_id = Pubkey::from_str(channel_id_str)
+        .map_err(|_| error!(ChannelError::InvalidVoucherChannel))?;
     let cumulative_amount = amount_str
         .parse::<u64>()
         .map_err(|_| error!(ChannelError::InvalidVoucherAmount))?;
@@ -44,7 +43,11 @@ fn parse_canonical_voucher_rest(rest: &str) -> Result<(&str, &str, Option<i64>)>
         let expires_at_str = expires_rest
             .strip_suffix("\"}")
             .ok_or_else(|| error!(ChannelError::MalformedVoucher))?;
-        Ok((channel_id_str, amount_str, Some(parse_expires_at(expires_at_str)?)))
+        Ok((
+            channel_id_str,
+            amount_str,
+            Some(parse_expires_at(expires_at_str)?),
+        ))
     } else {
         let amount_str = amount_rest
             .strip_suffix("\"}")

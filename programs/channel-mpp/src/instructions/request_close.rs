@@ -29,9 +29,7 @@ pub struct RequestClose<'info> {
     pub token_program: UncheckedAccount<'info>,
 }
 
-pub fn request_close_handler<'info>(
-    ctx: Context<'_, '_, '_, 'info, RequestClose<'info>>,
-) -> Result<()> {
+pub fn request_close_handler<'info>(ctx: Context<'info, RequestClose<'info>>) -> Result<()> {
     validate_token_program_and_mint(
         &ctx.accounts.token_program.key(),
         ctx.accounts.mint.to_account_info().owner,

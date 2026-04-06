@@ -21,7 +21,7 @@ cleanup() {
 
 trap cleanup EXIT INT TERM
 
-NO_DNA=1 surfpool start --ci --legacy-anchor-compatibility --no-tui >"$SURFPOOL_LOG" 2>&1 &
+NO_DNA=1 surfpool start --ci --no-tui >"$SURFPOOL_LOG" 2>&1 &
 SURFPOOL_PID=$!
 
 i=0

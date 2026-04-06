@@ -21,11 +21,10 @@ custom-panic = []
 
 
 [dependencies]
-anchor-lang = { version = "0.32.1", features = ["init-if-needed"] }
-anchor-spl = "0.32.1"
+anchor-lang = { version = "1.0.0", features = ["init-if-needed"] }
+anchor-spl = "1.0.0"
 chrono = { version = "0.4.44", default-features = false, features = ["alloc"] }
-solana-sdk-ids = "2.2.1"
-spl-transfer-hook-interface = "0.10.0"
+solana-instructions-sysvar = "3.0.0"
 
 
 [lints.rust]

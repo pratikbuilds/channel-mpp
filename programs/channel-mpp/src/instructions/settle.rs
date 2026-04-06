@@ -1,12 +1,10 @@
 use anchor_lang::prelude::*;
-use anchor_lang::solana_program::{
-    sysvar::instructions::{load_current_index_checked, load_instruction_at_checked},
-};
 use anchor_spl::associated_token::get_associated_token_address_with_program_id;
 use anchor_spl::token_interface::{Mint, TokenAccount, TokenInterface};
+use solana_instructions_sysvar::{load_current_index_checked, load_instruction_at_checked};
 
 use crate::channel_ops::{
-    assert_payee_can_claim, transfer_from_escrow, verify_ed25519_instruction,
+    assert_payee_can_claim, transfer_from_escrow, verify_ed25519_instruction, ED25519_PROGRAM_ID,
 };
 use crate::constants::CHANNEL_SEED_PREFIX;
 use crate::errors::ChannelError;
@@ -52,12 +50,12 @@ pub struct Settle<'info> {
     pub payee_token_account: InterfaceAccount<'info, TokenAccount>,
     pub token_program: Interface<'info, TokenInterface>,
     /// CHECK: Address constraint ensures this is the instructions sysvar.
-    #[account(address = anchor_lang::solana_program::sysvar::instructions::ID)]
+    #[account(address = pubkey!("Sysvar1nstructions1111111111111111111111111"))]
     pub instructions_sysvar: UncheckedAccount<'info>,
 }
 
 pub fn settle_handler<'info>(
-    ctx: Context<'_, '_, '_, 'info, Settle<'info>>,
+    ctx: Context<'info, Settle<'info>>,
     cumulative_amount: u64,
     voucher_data: Vec<u8>,
 ) -> Result<()> {
@@ -103,8 +101,9 @@ fn verify_voucher(
     cumulative_amount: u64,
     voucher_data: &[u8],
 ) -> Result<()> {
-    let current_index = load_current_index_checked(&ctx.accounts.instructions_sysvar.to_account_info())
-        .map_err(|_| error!(ChannelError::InvalidInstructionsSysvar))?;
+    let current_index =
+        load_current_index_checked(&ctx.accounts.instructions_sysvar.to_account_info())
+            .map_err(|_| error!(ChannelError::InvalidInstructionsSysvar))?;
     require!(current_index > 0, ChannelError::MissingEd25519Instruction);
     let prior_ix = load_instruction_at_checked(
         usize::from(current_index - 1),
@@ -114,10 +113,14 @@ fn verify_voucher(
 
     require_keys_eq!(
         prior_ix.program_id,
-        solana_sdk_ids::ed25519_program::ID,
+        ED25519_PROGRAM_ID,
         ChannelError::InvalidEd25519Instruction
     );
-    verify_ed25519_instruction(&prior_ix.data, voucher_data, &ctx.accounts.channel.authorized_signer)?;
+    verify_ed25519_instruction(
+        &prior_ix.data,
+        voucher_data,
+        &ctx.accounts.channel.authorized_signer,
+    )?;
 
     let parsed_voucher = parse_voucher_data(voucher_data)?;
     require_keys_eq!(

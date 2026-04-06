@@ -1,12 +1,9 @@
 use anchor_lang::prelude::*;
-use anchor_lang::solana_program::{
-    program::invoke_signed,
-    system_instruction,
-    system_program,
-};
+use anchor_lang::solana_program::{program::invoke_signed, system_instruction, system_program};
 use anchor_spl::associated_token::AssociatedToken;
 use anchor_spl::token_interface::{Mint, TokenAccount, TokenInterface};
 
+use crate::channel_ops::invoke_transfer_checked;
 use crate::constants::CHANNEL_SEED_PREFIX;
 use crate::errors::ChannelError;
 use crate::state::{Channel, ClosedChannel};
@@ -56,7 +53,7 @@ pub struct Open<'info> {
 }
 
 pub fn open_handler<'info>(
-    ctx: Context<'_, '_, '_, 'info, Open<'info>>,
+    ctx: Context<'info, Open<'info>>,
     salt: [u8; 32],
     deposit_amount: u64,
     authorized_signer: Pubkey,
@@ -72,18 +69,17 @@ pub fn open_handler<'info>(
 
     ensure_channel_is_available(&ctx.accounts.channel)?;
     create_channel_account(&ctx, salt, authorized_signer, bump)?;
-    anchor_spl::token_interface::spl_token_2022::onchain::invoke_transfer_checked(
-        &ctx.accounts.token_program.key(),
+    invoke_transfer_checked(
         ctx.accounts.payer_token_account.to_account_info(),
         ctx.accounts.mint.to_account_info(),
         ctx.accounts.escrow_token_account.to_account_info(),
         ctx.accounts.payer.to_account_info(),
+        ctx.accounts.token_program.to_account_info(),
         ctx.remaining_accounts,
         deposit_amount,
         ctx.accounts.mint.decimals,
         &[],
-    )
-    .map_err(anchor_lang::error::Error::from)?;
+    )?;
     write_channel_state(&ctx.accounts, deposit_amount, salt, authorized_signer, bump)?;
 
     Ok(())
@@ -119,13 +115,7 @@ fn create_channel_account(
     let payer_key = ctx.accounts.payer.key();
     let payee_key = ctx.accounts.payee.key();
     let mint_key = ctx.accounts.mint.key();
-    let base_seeds = channel_seeds(
-        &payer_key,
-        &payee_key,
-        &mint_key,
-        &salt,
-        &authorized_signer,
-    );
+    let base_seeds = channel_seeds(&payer_key, &payee_key, &mint_key, &salt, &authorized_signer);
     let signer_seeds: &[&[&[u8]]] = &[&[
         base_seeds[0],
         base_seeds[1],

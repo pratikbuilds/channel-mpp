@@ -11,10 +11,7 @@ pub fn validate_token_program(token_program: Pubkey) -> Result<()> {
     Ok(())
 }
 
-pub fn validate_token_program_and_mint(
-    token_program: &Pubkey,
-    mint_owner: &Pubkey,
-) -> Result<()> {
+pub fn validate_token_program_and_mint(token_program: &Pubkey, mint_owner: &Pubkey) -> Result<()> {
     validate_token_program(*token_program)?;
     require_keys_eq!(
         *mint_owner,

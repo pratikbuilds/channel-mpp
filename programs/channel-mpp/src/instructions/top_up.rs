@@ -2,6 +2,7 @@ use anchor_lang::prelude::*;
 use anchor_spl::associated_token::get_associated_token_address_with_program_id;
 use anchor_spl::token_interface::{Mint, TokenAccount, TokenInterface};
 
+use crate::channel_ops::invoke_transfer_checked;
 use crate::constants::CHANNEL_SEED_PREFIX;
 use crate::errors::ChannelError;
 use crate::state::Channel;
@@ -46,28 +47,24 @@ pub struct TopUp<'info> {
     pub token_program: Interface<'info, TokenInterface>,
 }
 
-pub fn top_up_handler<'info>(
-    ctx: Context<'_, '_, '_, 'info, TopUp<'info>>,
-    amount: u64,
-) -> Result<()> {
+pub fn top_up_handler<'info>(ctx: Context<'info, TopUp<'info>>, amount: u64) -> Result<()> {
     require!(amount > 0, ChannelError::InvalidDepositAmount);
     validate_token_program_and_mint(
         &ctx.accounts.token_program.key(),
         ctx.accounts.mint.to_account_info().owner,
     )?;
 
-    anchor_spl::token_interface::spl_token_2022::onchain::invoke_transfer_checked(
-        &ctx.accounts.token_program.key(),
+    invoke_transfer_checked(
         ctx.accounts.payer_token_account.to_account_info(),
         ctx.accounts.mint.to_account_info(),
         ctx.accounts.escrow_token_account.to_account_info(),
         ctx.accounts.payer.to_account_info(),
+        ctx.accounts.token_program.to_account_info(),
         ctx.remaining_accounts,
         amount,
         ctx.accounts.mint.decimals,
         &[],
-    )
-    .map_err(anchor_lang::error::Error::from)?;
+    )?;
 
     ctx.accounts.channel.deposit = ctx
         .accounts

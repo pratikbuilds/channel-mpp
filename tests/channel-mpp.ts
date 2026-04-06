@@ -1,4 +1,4 @@
-import * as anchor from "@coral-xyz/anchor";
+import * as anchor from "@anchor-lang/core";
 import {
   ASSOCIATED_TOKEN_PROGRAM_ID,
   ExtensionType,
@@ -13,13 +13,13 @@ import {
   getAssociatedTokenAddressSync,
   getMintLen,
 } from "@solana/spl-token";
-import { Program, web3 } from "@coral-xyz/anchor";
+import { Program, web3 } from "@anchor-lang/core";
 import { assert } from "chai";
 import { ChannelMpp } from "../target/types/channel_mpp";
 
 const { Keypair, PublicKey, SystemProgram, Transaction } = web3;
 const MEMO_PROGRAM_ID = new PublicKey(
-  "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
+  "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr"
 );
 
 const DEPOSIT_AMOUNT = new anchor.BN(500_000);
@@ -42,7 +42,7 @@ describe("channel-mpp", () => {
     payee: PublicKey,
     mint: PublicKey,
     salt: Uint8Array,
-    authorizedSigner: PublicKey,
+    authorizedSigner: PublicKey
   ): PublicKey {
     const [channel] = PublicKey.findProgramAddressSync(
       [
@@ -53,7 +53,7 @@ describe("channel-mpp", () => {
         Buffer.from(salt),
         authorizedSigner.toBuffer(),
       ],
-      program.programId,
+      program.programId
     );
     return channel;
   }
@@ -63,9 +63,18 @@ describe("channel-mpp", () => {
     const payeeKey = new PublicKey(data.subarray(40, 72));
     const authorizedSignerKey = new PublicKey(data.subarray(72, 104));
     const mintKey = new PublicKey(data.subarray(MINT_OFFSET, DEPOSIT_OFFSET));
-    const deposit = new anchor.BN(data.subarray(DEPOSIT_OFFSET, SETTLED_OFFSET), "le");
-    const settled = new anchor.BN(data.subarray(SETTLED_OFFSET, CLOSE_REQUESTED_AT_OFFSET), "le");
-    const closeRequestedAt = new anchor.BN(data.subarray(CLOSE_REQUESTED_AT_OFFSET, SALT_OFFSET), "le");
+    const deposit = new anchor.BN(
+      data.subarray(DEPOSIT_OFFSET, SETTLED_OFFSET),
+      "le"
+    );
+    const settled = new anchor.BN(
+      data.subarray(SETTLED_OFFSET, CLOSE_REQUESTED_AT_OFFSET),
+      "le"
+    );
+    const closeRequestedAt = new anchor.BN(
+      data.subarray(CLOSE_REQUESTED_AT_OFFSET, SALT_OFFSET),
+      "le"
+    );
     const salt = Uint8Array.from(data.subarray(SALT_OFFSET, BUMP_OFFSET));
     const bump = data[BUMP_OFFSET];
 
@@ -83,16 +92,15 @@ describe("channel-mpp", () => {
   }
 
   async function createToken2022Mint(
-    transferHookProgramId?: PublicKey,
+    transferHookProgramId?: PublicKey
   ): Promise<Keypair> {
     const mint = Keypair.generate();
     const extensions = transferHookProgramId
       ? [ExtensionType.TransferHook]
       : [];
     const mintLen = getMintLen(extensions);
-    const lamports = await provider.connection.getMinimumBalanceForRentExemption(
-      mintLen,
-    );
+    const lamports =
+      await provider.connection.getMinimumBalanceForRentExemption(mintLen);
 
     const tx = new Transaction().add(
       SystemProgram.createAccount({
@@ -101,7 +109,7 @@ describe("channel-mpp", () => {
         space: mintLen,
         lamports,
         programId: TOKEN_2022_PROGRAM_ID,
-      }),
+      })
     );
 
     if (transferHookProgramId) {
@@ -110,8 +118,8 @@ describe("channel-mpp", () => {
           mint.publicKey,
           payer.publicKey,
           transferHookProgramId,
-          TOKEN_2022_PROGRAM_ID,
-        ),
+          TOKEN_2022_PROGRAM_ID
+        )
       );
     }
 
@@ -121,8 +129,8 @@ describe("channel-mpp", () => {
         DECIMALS,
         payer.publicKey,
         null,
-        TOKEN_2022_PROGRAM_ID,
-      ),
+        TOKEN_2022_PROGRAM_ID
+      )
     );
 
     await provider.sendAndConfirm(tx, [mint]);
@@ -133,7 +141,7 @@ describe("channel-mpp", () => {
     mint: PublicKey,
     destination: PublicKey,
     amount: bigint,
-    tokenProgram: PublicKey,
+    tokenProgram: PublicKey
   ) {
     const tx = new Transaction().add(
       createMintToInstruction(
@@ -142,8 +150,8 @@ describe("channel-mpp", () => {
         payer.publicKey,
         amount,
         [],
-        tokenProgram,
-      ),
+        tokenProgram
+      )
     );
     await provider.sendAndConfirm(tx, []);
   }
@@ -168,7 +176,7 @@ describe("channel-mpp", () => {
   function buildVoucherData(
     channelId: PublicKey,
     cumulativeAmount: anchor.BN,
-    expiresAt?: string,
+    expiresAt?: string
   ): Buffer {
     const voucher = expiresAt
       ? {
@@ -227,7 +235,7 @@ describe("channel-mpp", () => {
   async function createPayeeTokenAccount(
     mint: PublicKey,
     payee: PublicKey,
-    tokenProgram: PublicKey,
+    tokenProgram: PublicKey
   ) {
     return createAssociatedTokenAccount(
       provider.connection,
@@ -235,7 +243,7 @@ describe("channel-mpp", () => {
       mint,
       payee,
       undefined,
-      tokenProgram,
+      tokenProgram
     );
   }
 
@@ -250,44 +258,47 @@ describe("channel-mpp", () => {
     const depositAmount = options?.depositAmount ?? DEPOSIT_AMOUNT;
     const payee = Keypair.generate();
     const authorizedSigner = Keypair.generate();
-    const mint =
-      tokenProgram.equals(TOKEN_2022_PROGRAM_ID)
-        ? (await createToken2022Mint(options?.transferHookProgramId)).publicKey
-        : await createMint(
-            provider.connection,
-            payer.payer,
-            payer.publicKey,
-            null,
-            DECIMALS,
-          );
+    const mint = tokenProgram.equals(TOKEN_2022_PROGRAM_ID)
+      ? (await createToken2022Mint(options?.transferHookProgramId)).publicKey
+      : await createMint(
+          provider.connection,
+          payer.payer,
+          payer.publicKey,
+          null,
+          DECIMALS
+        );
     const payerAta = await createAssociatedTokenAccount(
       provider.connection,
       payer.payer,
       mint,
       payer.publicKey,
       undefined,
-      tokenProgram,
+      tokenProgram
     );
-    const payeeAta = await createPayeeTokenAccount(mint, payee.publicKey, tokenProgram);
+    const payeeAta = await createPayeeTokenAccount(
+      mint,
+      payee.publicKey,
+      tokenProgram
+    );
     await mintTokens(
       mint,
       payerAta,
       BigInt(depositAmount.toString()),
-      tokenProgram,
+      tokenProgram
     );
 
     const channel = deriveChannelPda(
       payee.publicKey,
       mint,
       salt,
-      authorizedSigner.publicKey,
+      authorizedSigner.publicKey
     );
     const escrowAta = getAssociatedTokenAddressSync(
       mint,
       channel,
       true,
       tokenProgram,
-      ASSOCIATED_TOKEN_PROGRAM_ID,
+      ASSOCIATED_TOKEN_PROGRAM_ID
     );
 
     await program.methods
@@ -336,12 +347,11 @@ describe("channel-mpp", () => {
       params.voucherData ??
       buildVoucherData(params.channel, params.cumulativeAmount);
     const signedVoucherData = params.signedVoucherData ?? voucherData;
-    const ed25519Instruction = web3.Ed25519Program.createInstructionWithPrivateKey(
-      {
+    const ed25519Instruction =
+      web3.Ed25519Program.createInstructionWithPrivateKey({
         privateKey: params.authorizedSigner.secretKey,
         message: signedVoucherData,
-      },
-    );
+      });
 
     await program.methods
       .settle(params.cumulativeAmount, voucherData)
@@ -355,7 +365,7 @@ describe("channel-mpp", () => {
           params.channel,
           true,
           params.tokenProgram,
-          ASSOCIATED_TOKEN_PROGRAM_ID,
+          ASSOCIATED_TOKEN_PROGRAM_ID
         ),
         payeeTokenAccount: params.payeeAta,
         tokenProgram: params.tokenProgram,
@@ -389,7 +399,7 @@ describe("channel-mpp", () => {
           params.channel,
           true,
           params.tokenProgram,
-          ASSOCIATED_TOKEN_PROGRAM_ID,
+          ASSOCIATED_TOKEN_PROGRAM_ID
         ),
         tokenProgram: params.tokenProgram,
       })
@@ -443,7 +453,7 @@ describe("channel-mpp", () => {
           params.channel,
           true,
           params.tokenProgram,
-          ASSOCIATED_TOKEN_PROGRAM_ID,
+          ASSOCIATED_TOKEN_PROGRAM_ID
         ),
         payerTokenAccount: params.payerAta,
         tokenProgram: params.tokenProgram,
@@ -473,7 +483,10 @@ describe("channel-mpp", () => {
         : undefined);
     const signedVoucherData = params.signedVoucherData ?? voucherData;
     const preInstructions =
-      hasVoucher && params.cumulativeAmount && signedVoucherData && params.authorizedSigner
+      hasVoucher &&
+      params.cumulativeAmount &&
+      signedVoucherData &&
+      params.authorizedSigner
         ? [
             web3.Ed25519Program.createInstructionWithPrivateKey({
               privateKey: params.authorizedSigner.secretKey,
@@ -483,10 +496,7 @@ describe("channel-mpp", () => {
         : [];
 
     await program.methods
-      .close(
-        params.cumulativeAmount ?? null,
-        voucherData ?? null,
-      )
+      .close(params.cumulativeAmount ?? null, voucherData ?? null)
       .preInstructions(preInstructions)
       .accounts({
         payee: params.payee.publicKey,
@@ -497,7 +507,7 @@ describe("channel-mpp", () => {
           params.channel,
           true,
           params.tokenProgram,
-          ASSOCIATED_TOKEN_PROGRAM_ID,
+          ASSOCIATED_TOKEN_PROGRAM_ID
         ),
         payeeTokenAccount: params.payeeAta,
         payer: payer.publicKey,
@@ -518,23 +528,33 @@ describe("channel-mpp", () => {
       payer.payer,
       payer.publicKey,
       null,
-      DECIMALS,
+      DECIMALS
     );
     const payerAta = await createAssociatedTokenAccount(
       provider.connection,
       payer.payer,
       mint,
-      payer.publicKey,
+      payer.publicKey
     );
-    await mintTokens(mint, payerAta, BigInt(DEPOSIT_AMOUNT.toString()), TOKEN_PROGRAM_ID);
+    await mintTokens(
+      mint,
+      payerAta,
+      BigInt(DEPOSIT_AMOUNT.toString()),
+      TOKEN_PROGRAM_ID
+    );
 
-    const channel = deriveChannelPda(payee.publicKey, mint, salt, authorizedSigner);
+    const channel = deriveChannelPda(
+      payee.publicKey,
+      mint,
+      salt,
+      authorizedSigner
+    );
     const escrowAta = getAssociatedTokenAddressSync(
       mint,
       channel,
       true,
       TOKEN_PROGRAM_ID,
-      ASSOCIATED_TOKEN_PROGRAM_ID,
+      ASSOCIATED_TOKEN_PROGRAM_ID
     );
 
     await program.methods
@@ -560,13 +580,18 @@ describe("channel-mpp", () => {
     assert.equal(account.payee.toBase58(), payee.publicKey.toBase58());
     assert.equal(
       account.authorizedSigner.toBase58(),
-      authorizedSigner.toBase58(),
+      authorizedSigner.toBase58()
     );
     assert.equal(account.deposit.toString(), DEPOSIT_AMOUNT.toString());
     assert.equal(account.settled.toString(), "0");
     assert.equal(account.closeRequestedAt.toString(), "0");
 
-    const escrow = await getAccount(provider.connection, escrowAta, "confirmed", TOKEN_PROGRAM_ID);
+    const escrow = await getAccount(
+      provider.connection,
+      escrowAta,
+      "confirmed",
+      TOKEN_PROGRAM_ID
+    );
     assert.equal(escrow.amount.toString(), DEPOSIT_AMOUNT.toString());
     assert.equal(escrow.owner.toBase58(), channel.toBase58());
   });
@@ -582,27 +607,27 @@ describe("channel-mpp", () => {
       mint.publicKey,
       payer.publicKey,
       undefined,
-      TOKEN_2022_PROGRAM_ID,
+      TOKEN_2022_PROGRAM_ID
     );
     await mintTokens(
       mint.publicKey,
       payerAta,
       BigInt(DEPOSIT_AMOUNT.toString()),
-      TOKEN_2022_PROGRAM_ID,
+      TOKEN_2022_PROGRAM_ID
     );
 
     const channel = deriveChannelPda(
       payee.publicKey,
       mint.publicKey,
       salt,
-      authorizedSigner,
+      authorizedSigner
     );
     const escrowAta = getAssociatedTokenAddressSync(
       mint.publicKey,
       channel,
       true,
       TOKEN_2022_PROGRAM_ID,
-      ASSOCIATED_TOKEN_PROGRAM_ID,
+      ASSOCIATED_TOKEN_PROGRAM_ID
     );
 
     await program.methods
@@ -630,7 +655,7 @@ describe("channel-mpp", () => {
       provider.connection,
       escrowAta,
       "confirmed",
-      TOKEN_2022_PROGRAM_ID,
+      TOKEN_2022_PROGRAM_ID
     );
     assert.equal(escrow.amount.toString(), DEPOSIT_AMOUNT.toString());
   });
@@ -643,15 +668,20 @@ describe("channel-mpp", () => {
       payer.payer,
       payer.publicKey,
       null,
-      DECIMALS,
+      DECIMALS
     );
     const payerAta = await createAssociatedTokenAccount(
       provider.connection,
       payer.payer,
       mint,
-      payer.publicKey,
+      payer.publicKey
     );
-    await mintTokens(mint, payerAta, BigInt(DEPOSIT_AMOUNT.toString()), TOKEN_PROGRAM_ID);
+    await mintTokens(
+      mint,
+      payerAta,
+      BigInt(DEPOSIT_AMOUNT.toString()),
+      TOKEN_PROGRAM_ID
+    );
 
     const wrongChannel = Keypair.generate().publicKey;
     const wrongEscrowAta = getAssociatedTokenAddressSync(
@@ -659,7 +689,7 @@ describe("channel-mpp", () => {
       wrongChannel,
       true,
       TOKEN_PROGRAM_ID,
-      ASSOCIATED_TOKEN_PROGRAM_ID,
+      ASSOCIATED_TOKEN_PROGRAM_ID
     );
 
     try {
@@ -680,7 +710,10 @@ describe("channel-mpp", () => {
         .rpc();
       assert.fail("expected invalid PDA failure");
     } catch (error) {
-      assert.match(String(error), /ConstraintSeeds|A seeds constraint was violated/);
+      assert.match(
+        String(error),
+        /ConstraintSeeds|A seeds constraint was violated/
+      );
     }
   });
 
@@ -692,33 +725,33 @@ describe("channel-mpp", () => {
       payer.payer,
       payer.publicKey,
       null,
-      DECIMALS,
+      DECIMALS
     );
     const payerAta = await createAssociatedTokenAccount(
       provider.connection,
       payer.payer,
       mint,
-      payer.publicKey,
+      payer.publicKey
     );
     await mintTokens(
       mint,
       payerAta,
       BigInt(DEPOSIT_AMOUNT.muln(2).toString()),
-      TOKEN_PROGRAM_ID,
+      TOKEN_PROGRAM_ID
     );
 
     const channel = deriveChannelPda(
       payee.publicKey,
       mint,
       salt,
-      payer.publicKey,
+      payer.publicKey
     );
     const escrowAta = getAssociatedTokenAddressSync(
       mint,
       channel,
       true,
       TOKEN_PROGRAM_ID,
-      ASSOCIATED_TOKEN_PROGRAM_ID,
+      ASSOCIATED_TOKEN_PROGRAM_ID
     );
 
     await program.methods
@@ -767,7 +800,7 @@ describe("channel-mpp", () => {
       assert.isTrue(
         /ChannelAlreadyInitialized|InvalidChannelAccount/.test(text) ||
           /ChannelAlreadyInitialized|InvalidChannelAccount/.test(logs),
-        `unexpected duplicate open error:\n${text}\n${logs}`,
+        `unexpected duplicate open error:\n${text}\n${logs}`
       );
     }
   });
@@ -780,26 +813,26 @@ describe("channel-mpp", () => {
       payer.payer,
       payer.publicKey,
       null,
-      DECIMALS,
+      DECIMALS
     );
     const payerAta = await createAssociatedTokenAccount(
       provider.connection,
       payer.payer,
       mint,
-      payer.publicKey,
+      payer.publicKey
     );
     const channel = deriveChannelPda(
       payee.publicKey,
       mint,
       salt,
-      payer.publicKey,
+      payer.publicKey
     );
     const escrowAta = getAssociatedTokenAddressSync(
       mint,
       channel,
       true,
       TOKEN_PROGRAM_ID,
-      ASSOCIATED_TOKEN_PROGRAM_ID,
+      ASSOCIATED_TOKEN_PROGRAM_ID
     );
 
     try {
@@ -835,27 +868,27 @@ describe("channel-mpp", () => {
       mint.publicKey,
       payer.publicKey,
       undefined,
-      TOKEN_2022_PROGRAM_ID,
+      TOKEN_2022_PROGRAM_ID
     );
     await mintTokens(
       mint.publicKey,
       payerAta,
       BigInt(DEPOSIT_AMOUNT.toString()),
-      TOKEN_2022_PROGRAM_ID,
+      TOKEN_2022_PROGRAM_ID
     );
 
     const channel = deriveChannelPda(
       payee.publicKey,
       mint.publicKey,
       salt,
-      payer.publicKey,
+      payer.publicKey
     );
     const escrowAta = getAssociatedTokenAddressSync(
       mint.publicKey,
       channel,
       true,
       TOKEN_2022_PROGRAM_ID,
-      ASSOCIATED_TOKEN_PROGRAM_ID,
+      ASSOCIATED_TOKEN_PROGRAM_ID
     );
 
     try {
@@ -890,34 +923,39 @@ describe("channel-mpp", () => {
       payer.payer,
       payer.publicKey,
       null,
-      DECIMALS,
+      DECIMALS
     );
     const payerAta = await createAssociatedTokenAccount(
       provider.connection,
       payer.payer,
       mint,
-      payer.publicKey,
+      payer.publicKey
     );
     await mintTokens(
       mint,
       payerAta,
       BigInt(DEPOSIT_AMOUNT.toString()),
-      TOKEN_PROGRAM_ID,
+      TOKEN_PROGRAM_ID
     );
 
     const airdropSignature = await provider.connection.requestAirdrop(
       feePayer.publicKey,
-      web3.LAMPORTS_PER_SOL,
+      web3.LAMPORTS_PER_SOL
     );
     await provider.connection.confirmTransaction(airdropSignature, "confirmed");
 
-    const channel = deriveChannelPda(payee.publicKey, mint, salt, authorizedSigner);
+    const channel = deriveChannelPda(
+      payee.publicKey,
+      mint,
+      salt,
+      authorizedSigner
+    );
     const escrowAta = getAssociatedTokenAddressSync(
       mint,
       channel,
       true,
       TOKEN_PROGRAM_ID,
-      ASSOCIATED_TOKEN_PROGRAM_ID,
+      ASSOCIATED_TOKEN_PROGRAM_ID
     );
 
     await program.methods
@@ -942,7 +980,12 @@ describe("channel-mpp", () => {
     const account = decodeChannelAccount(accountInfo!.data);
     assert.equal(account.payer.toBase58(), payer.publicKey.toBase58());
 
-    const escrow = await getAccount(provider.connection, escrowAta, "confirmed", TOKEN_PROGRAM_ID);
+    const escrow = await getAccount(
+      provider.connection,
+      escrowAta,
+      "confirmed",
+      TOKEN_PROGRAM_ID
+    );
     assert.equal(escrow.amount.toString(), DEPOSIT_AMOUNT.toString());
   });
 
@@ -955,7 +998,9 @@ describe("channel-mpp", () => {
       cumulativeAmount,
     });
 
-    const updatedChannel = await provider.connection.getAccountInfo(channelState.channel);
+    const updatedChannel = await provider.connection.getAccountInfo(
+      channelState.channel
+    );
     assert.isNotNull(updatedChannel);
     const decoded = decodeChannelAccount(updatedChannel!.data);
     assert.equal(decoded.settled.toString(), cumulativeAmount.toString());
@@ -964,18 +1009,18 @@ describe("channel-mpp", () => {
       provider.connection,
       channelState.escrowAta,
       "confirmed",
-      channelState.tokenProgram,
+      channelState.tokenProgram
     );
     const payeeAccount = await getAccount(
       provider.connection,
       channelState.payeeAta,
       "confirmed",
-      channelState.tokenProgram,
+      channelState.tokenProgram
     );
     assert.equal(payeeAccount.amount.toString(), cumulativeAmount.toString());
     assert.equal(
       escrow.amount.toString(),
-      channelState.depositAmount.sub(cumulativeAmount).toString(),
+      channelState.depositAmount.sub(cumulativeAmount).toString()
     );
   });
 
@@ -991,7 +1036,9 @@ describe("channel-mpp", () => {
       cumulativeAmount: new anchor.BN(250_000),
     });
 
-    const updatedChannel = await provider.connection.getAccountInfo(channelState.channel);
+    const updatedChannel = await provider.connection.getAccountInfo(
+      channelState.channel
+    );
     const decoded = decodeChannelAccount(updatedChannel!.data);
     assert.equal(decoded.settled.toString(), "250000");
 
@@ -999,7 +1046,7 @@ describe("channel-mpp", () => {
       provider.connection,
       channelState.payeeAta,
       "confirmed",
-      channelState.tokenProgram,
+      channelState.tokenProgram
     );
     assert.equal(payeeAccount.amount.toString(), "250000");
   });
@@ -1016,7 +1063,7 @@ describe("channel-mpp", () => {
     const replayVoucher = buildVoucherData(
       channelState.channel,
       cumulativeAmount,
-      "2030-01-01T00:00:00Z",
+      "2030-01-01T00:00:00Z"
     );
 
     try {
@@ -1032,7 +1079,7 @@ describe("channel-mpp", () => {
       assert.isTrue(
         /NonIncreasingSettlement|must increase/.test(text) ||
           /NonIncreasingSettlement|must increase/.test(logs),
-        `unexpected replay error:\n${text}\n${logs}`,
+        `unexpected replay error:\n${text}\n${logs}`
       );
     }
   });
@@ -1057,7 +1104,7 @@ describe("channel-mpp", () => {
     const channelState = await openChannelForSettlement({ saltFill: 13 });
     const wrongVoucher = buildVoucherData(
       Keypair.generate().publicKey,
-      new anchor.BN(80_000),
+      new anchor.BN(80_000)
     );
 
     try {
@@ -1074,8 +1121,14 @@ describe("channel-mpp", () => {
 
   it("rejects mismatched voucher bytes versus the ed25519 payload", async () => {
     const channelState = await openChannelForSettlement({ saltFill: 14 });
-    const signedVoucher = buildVoucherData(channelState.channel, new anchor.BN(70_000));
-    const submittedVoucher = buildVoucherData(channelState.channel, new anchor.BN(75_000));
+    const signedVoucher = buildVoucherData(
+      channelState.channel,
+      new anchor.BN(70_000)
+    );
+    const submittedVoucher = buildVoucherData(
+      channelState.channel,
+      new anchor.BN(75_000)
+    );
 
     try {
       await settleChannel({
@@ -1092,7 +1145,10 @@ describe("channel-mpp", () => {
 
   it("rejects missing preceding ed25519 verification", async () => {
     const channelState = await openChannelForSettlement({ saltFill: 15 });
-    const voucherData = buildVoucherData(channelState.channel, new anchor.BN(60_000));
+    const voucherData = buildVoucherData(
+      channelState.channel,
+      new anchor.BN(60_000)
+    );
 
     try {
       await program.methods
@@ -1140,7 +1196,7 @@ describe("channel-mpp", () => {
     const voucherData = buildVoucherData(
       channelState.channel,
       new anchor.BN(50_000),
-      "2020-01-01T00:00:00Z",
+      "2020-01-01T00:00:00Z"
     );
 
     try {
@@ -1161,7 +1217,7 @@ describe("channel-mpp", () => {
       JSON.stringify({
         cumulativeAmount: "50000",
         channelId: channelState.channel.toBase58(),
-      }),
+      })
     );
 
     try {
@@ -1180,7 +1236,7 @@ describe("channel-mpp", () => {
   it("rejects non-canonical voucher spacing", async () => {
     const channelState = await openChannelForSettlement({ saltFill: 172 });
     const nonCanonicalVoucher = Buffer.from(
-      `{"channelId":"${channelState.channel.toBase58()}", "cumulativeAmount":"50000"}`,
+      `{"channelId":"${channelState.channel.toBase58()}", "cumulativeAmount":"50000"}`
     );
 
     try {
@@ -1212,24 +1268,30 @@ describe("channel-mpp", () => {
       provider.connection,
       channelState.payeeAta,
       "confirmed",
-      TOKEN_2022_PROGRAM_ID,
+      TOKEN_2022_PROGRAM_ID
     );
     assert.equal(payeeAccount.amount.toString(), cumulativeAmount.toString());
   });
 
   it("allows settle while closeRequestedAt is set", async () => {
     const channelState = await openChannelForSettlement({ saltFill: 19 });
-    await setChannelCloseRequestedAt(channelState.channel, 1n);
+    await requestCloseChannel({
+      channel: channelState.channel,
+      mint: channelState.mint,
+      tokenProgram: channelState.tokenProgram,
+    });
 
     await settleChannel({
       ...channelState,
       cumulativeAmount: new anchor.BN(65_000),
     });
 
-    const updatedChannel = await provider.connection.getAccountInfo(channelState.channel);
+    const updatedChannel = await provider.connection.getAccountInfo(
+      channelState.channel
+    );
     const decoded = decodeChannelAccount(updatedChannel!.data);
     assert.equal(decoded.settled.toString(), "65000");
-    assert.equal(decoded.closeRequestedAt.toString(), "1");
+    assert.notEqual(decoded.closeRequestedAt.toString(), "0");
   });
 
   it("rejects settle after the forced-close grace period expires", async () => {
@@ -1256,7 +1318,9 @@ describe("channel-mpp", () => {
       tokenProgram: channelState.tokenProgram,
     });
 
-    const updatedChannel = await provider.connection.getAccountInfo(channelState.channel);
+    const updatedChannel = await provider.connection.getAccountInfo(
+      channelState.channel
+    );
     assert.isNotNull(updatedChannel);
     const decoded = decodeChannelAccount(updatedChannel!.data);
     assert.notEqual(decoded.closeRequestedAt.toString(), "0");
@@ -1289,8 +1353,9 @@ describe("channel-mpp", () => {
       const text = errorText(error);
       const logs = errorLogs(error);
       assert.isTrue(
-        /CloseAlreadyRequested/.test(text) || /CloseAlreadyRequested/.test(logs),
-        `unexpected duplicate close request error:\n${text}\n${logs}`,
+        /CloseAlreadyRequested/.test(text) ||
+          /CloseAlreadyRequested/.test(logs),
+        `unexpected duplicate close request error:\n${text}\n${logs}`
       );
     }
   });
@@ -1347,7 +1412,9 @@ describe("channel-mpp", () => {
       payerAta: channelState.payerAta,
     });
 
-    const channelInfo = await provider.connection.getAccountInfo(channelState.channel);
+    const channelInfo = await provider.connection.getAccountInfo(
+      channelState.channel
+    );
     assert.isNotNull(channelInfo);
     assert.equal(channelInfo!.data.length, 8);
 
@@ -1355,16 +1422,20 @@ describe("channel-mpp", () => {
       provider.connection,
       channelState.payerAta,
       "confirmed",
-      channelState.tokenProgram,
+      channelState.tokenProgram
     );
     assert.equal(
       payerAccount.amount.toString(),
-      DEPOSIT_AMOUNT.sub(new anchor.BN(125_000)).toString(),
+      DEPOSIT_AMOUNT.sub(new anchor.BN(125_000)).toString()
     );
 
     try {
       await program.methods
-        .open(Array.from(channelState.salt), DEPOSIT_AMOUNT, channelState.authorizedSigner.publicKey)
+        .open(
+          Array.from(channelState.salt),
+          DEPOSIT_AMOUNT,
+          channelState.authorizedSigner.publicKey
+        )
         .accounts({
           payer: payer.publicKey,
           feePayer: payer.publicKey,
@@ -1384,7 +1455,7 @@ describe("channel-mpp", () => {
       const logs = errorLogs(error);
       assert.isTrue(
         /ChannelTombstoned/.test(text) || /ChannelTombstoned/.test(logs),
-        `unexpected tombstone reopen error:\n${text}\n${logs}`,
+        `unexpected tombstone reopen error:\n${text}\n${logs}`
       );
     }
   });
@@ -1405,7 +1476,9 @@ describe("channel-mpp", () => {
       payerAta: channelState.payerAta,
     });
 
-    const channelInfo = await provider.connection.getAccountInfo(channelState.channel);
+    const channelInfo = await provider.connection.getAccountInfo(
+      channelState.channel
+    );
     assert.isNotNull(channelInfo);
     assert.equal(channelInfo!.data.length, 8);
 
@@ -1413,18 +1486,18 @@ describe("channel-mpp", () => {
       provider.connection,
       channelState.payeeAta,
       "confirmed",
-      channelState.tokenProgram,
+      channelState.tokenProgram
     );
     const payerAccount = await getAccount(
       provider.connection,
       channelState.payerAta,
       "confirmed",
-      channelState.tokenProgram,
+      channelState.tokenProgram
     );
     assert.equal(payeeAccount.amount.toString(), "140000");
     assert.equal(
       payerAccount.amount.toString(),
-      DEPOSIT_AMOUNT.sub(new anchor.BN(140_000)).toString(),
+      DEPOSIT_AMOUNT.sub(new anchor.BN(140_000)).toString()
     );
   });
 
@@ -1445,11 +1518,19 @@ describe("channel-mpp", () => {
       payerAta: channelState.payerAta,
       authorizedSigner: channelState.authorizedSigner,
       cumulativeAmount: new anchor.BN(225_000),
-      voucherData: buildVoucherData(channelState.channel, new anchor.BN(225_000)),
-      signedVoucherData: buildVoucherData(channelState.channel, new anchor.BN(225_000)),
+      voucherData: buildVoucherData(
+        channelState.channel,
+        new anchor.BN(225_000)
+      ),
+      signedVoucherData: buildVoucherData(
+        channelState.channel,
+        new anchor.BN(225_000)
+      ),
     });
 
-    const channelInfo = await provider.connection.getAccountInfo(channelState.channel);
+    const channelInfo = await provider.connection.getAccountInfo(
+      channelState.channel
+    );
     assert.isNotNull(channelInfo);
     assert.equal(channelInfo!.data.length, 8);
 
@@ -1457,18 +1538,18 @@ describe("channel-mpp", () => {
       provider.connection,
       channelState.payeeAta,
       "confirmed",
-      channelState.tokenProgram,
+      channelState.tokenProgram
     );
     const payerAccount = await getAccount(
       provider.connection,
       channelState.payerAta,
       "confirmed",
-      channelState.tokenProgram,
+      channelState.tokenProgram
     );
     assert.equal(payeeAccount.amount.toString(), "225000");
     assert.equal(
       payerAccount.amount.toString(),
-      DEPOSIT_AMOUNT.sub(new anchor.BN(225_000)).toString(),
+      DEPOSIT_AMOUNT.sub(new anchor.BN(225_000)).toString()
     );
   });
 
@@ -1491,8 +1572,14 @@ describe("channel-mpp", () => {
         payerAta: channelState.payerAta,
         authorizedSigner: channelState.authorizedSigner,
         cumulativeAmount: new anchor.BN(225_000),
-        voucherData: buildVoucherData(channelState.channel, new anchor.BN(225_000)),
-        signedVoucherData: buildVoucherData(channelState.channel, new anchor.BN(225_000)),
+        voucherData: buildVoucherData(
+          channelState.channel,
+          new anchor.BN(225_000)
+        ),
+        signedVoucherData: buildVoucherData(
+          channelState.channel,
+          new anchor.BN(225_000)
+        ),
       });
       assert.fail("expected expired grace period rejection");
     } catch (error) {
@@ -1533,7 +1620,7 @@ describe("channel-mpp", () => {
       channelState.mint,
       channelState.payerAta,
       BigInt(amount.toString()),
-      channelState.tokenProgram,
+      channelState.tokenProgram
     );
     await topUpChannel({
       channel: channelState.channel,
@@ -1543,22 +1630,24 @@ describe("channel-mpp", () => {
       amount,
     });
 
-    const updatedChannel = await provider.connection.getAccountInfo(channelState.channel);
+    const updatedChannel = await provider.connection.getAccountInfo(
+      channelState.channel
+    );
     const decoded = decodeChannelAccount(updatedChannel!.data);
     assert.equal(
       decoded.deposit.toString(),
-      channelState.depositAmount.add(amount).toString(),
+      channelState.depositAmount.add(amount).toString()
     );
 
     const escrow = await getAccount(
       provider.connection,
       channelState.escrowAta,
       "confirmed",
-      channelState.tokenProgram,
+      channelState.tokenProgram
     );
     assert.equal(
       escrow.amount.toString(),
-      channelState.depositAmount.add(amount).toString(),
+      channelState.depositAmount.add(amount).toString()
     );
   });
 
@@ -1571,7 +1660,7 @@ describe("channel-mpp", () => {
       channelState.mint,
       channelState.payerAta,
       BigInt(amount.toString()),
-      channelState.tokenProgram,
+      channelState.tokenProgram
     );
     await topUpChannel({
       channel: channelState.channel,
@@ -1581,7 +1670,9 @@ describe("channel-mpp", () => {
       amount,
     });
 
-    const updatedChannel = await provider.connection.getAccountInfo(channelState.channel);
+    const updatedChannel = await provider.connection.getAccountInfo(
+      channelState.channel
+    );
     const decoded = decodeChannelAccount(updatedChannel!.data);
     assert.equal(decoded.closeRequestedAt.toString(), "0");
   });
@@ -1592,7 +1683,7 @@ describe("channel-mpp", () => {
     const amount = new anchor.BN(20_000);
     const airdropSignature = await provider.connection.requestAirdrop(
       wrongPayer.publicKey,
-      web3.LAMPORTS_PER_SOL,
+      web3.LAMPORTS_PER_SOL
     );
     await provider.connection.confirmTransaction(airdropSignature, "confirmed");
     const wrongPayerAta = await createAssociatedTokenAccount(
@@ -1601,13 +1692,13 @@ describe("channel-mpp", () => {
       channelState.mint,
       wrongPayer.publicKey,
       undefined,
-      channelState.tokenProgram,
+      channelState.tokenProgram
     );
     await mintTokens(
       channelState.mint,
       wrongPayerAta,
       BigInt(amount.toString()),
-      channelState.tokenProgram,
+      channelState.tokenProgram
     );
 
     try {

@@ -22,7 +22,9 @@ pub enum ChannelError {
     InvalidEscrowTokenOwner,
     #[msg("The escrow token account mint is invalid.")]
     InvalidEscrowMint,
-    #[msg("The mint account is owned by a different token program than the provided token program.")]
+    #[msg(
+        "The mint account is owned by a different token program than the provided token program."
+    )]
     InvalidMintProgram,
     #[msg("The payer signer is invalid.")]
     InvalidPayer,
